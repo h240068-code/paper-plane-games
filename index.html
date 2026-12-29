@@ -1,0 +1,2505 @@
+```html
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>紙飛行機ロングフライト！</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    overflow: hidden;
+    background: #0f172a;
+    color: #f8fafc;
+    font-family: "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, -apple-system, sans-serif;
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* 上部ゲームステージ */
+  #gameStage {
+    position: relative;
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 220px;
+    overflow: hidden;
+    background: #0284c7;
+  }
+
+  #gameCanvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  #gameCanvas.dragging {
+    cursor: grabbing;
+  }
+
+  /* HUDオーバーレイ（入力を妨げない pointer-events: none） */
+  #hudOverlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    padding: calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 0 calc(10px + env(safe-area-inset-left));
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .hud-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    max-width: calc(100% - 56px);
+    pointer-events: none;
+  }
+
+  .hud-pill {
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 10px;
+    padding: 4px 8px;
+    min-width: 56px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+    transition: border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+  }
+
+  .hud-label {
+    font-size: 9px;
+    line-height: 1.1;
+    color: #cbd5e1;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .hud-value {
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.25;
+    color: #f8fafc;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .hud-value.cyan { color: #7dd3fc; }
+  .hud-value.gold { color: #fde047; }
+
+  #hudLives {
+    font-size: 13px;
+    line-height: 1.25;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 1px;
+  }
+
+  #btnMute {
+    pointer-events: auto;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    background: rgba(15, 23, 42, 0.82);
+    color: #f8fafc;
+    font-size: 17px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    touch-action: manipulation;
+    flex-shrink: 0;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  }
+
+  #btnMute:active {
+    transform: scale(0.94);
+  }
+
+  #aimHint {
+    position: absolute;
+    left: 50%;
+    top: 18%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.82);
+    border: 1px solid rgba(125, 211, 252, 0.65);
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #e0f2fe;
+    white-space: nowrap;
+    max-width: calc(100% - 24px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    z-index: 9;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+  }
+
+  /* リザルトオーバーレイ */
+  #resultOverlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 25;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(2, 6, 23, 0.48);
+    pointer-events: none;
+  }
+
+  #resultOverlay.visible {
+    display: flex;
+    pointer-events: auto;
+  }
+
+  .result-card {
+    width: 100%;
+    max-width: 360px;
+    background: linear-gradient(180deg, rgba(30, 41, 59, 0.96), rgba(15, 23, 42, 0.98));
+    border: 2px solid rgba(125, 211, 252, 0.6);
+    border-radius: 20px;
+    padding: 18px 18px 16px;
+    text-align: center;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.58);
+  }
+
+  .result-card.crash {
+    background: linear-gradient(180deg, rgba(69, 10, 10, 0.96), rgba(24, 15, 23, 0.98));
+    border-color: rgba(248, 113, 113, 0.8);
+  }
+
+  .result-kicker {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    color: #7dd3fc;
+  }
+
+  .result-card.crash .result-kicker {
+    color: #fca5a5;
+  }
+
+  .result-title {
+    margin: 4px 0 6px;
+    font-size: 24px;
+    font-weight: 900;
+    color: #f8fafc;
+  }
+
+  .result-badge {
+    display: none;
+    margin: 0 auto 8px;
+    padding: 3px 12px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #fde047, #f59e0b);
+    color: #0f172a;
+    font-size: 12px;
+    font-weight: 900;
+  }
+
+  .result-badge.show {
+    display: inline-block;
+  }
+
+  .result-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 10px 0 14px;
+  }
+
+  .result-stat {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    padding: 8px 6px;
+  }
+
+  .result-stat.wide {
+    grid-column: span 2;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+  }
+
+  .result-stat-label {
+    font-size: 10px;
+    color: #cbd5e1;
+  }
+
+  .result-stat-val {
+    font-size: 16px;
+    font-weight: 800;
+    color: #7dd3fc;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .result-card.crash .result-stat-val {
+    color: #fecaca;
+  }
+
+  .result-stat.wide .result-stat-val {
+    margin-top: 0;
+  }
+
+  #btnResultRetry {
+    width: 100%;
+    border: 1.5px solid #bae6fd;
+    border-radius: 14px;
+    padding: 12px 14px;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 900;
+    color: #f8fafc;
+    background: linear-gradient(180deg, #0ea5e9, #0284c7);
+    box-shadow: 0 6px 18px rgba(2, 132, 199, 0.45);
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .result-card.crash #btnResultRetry {
+    border-color: #fecaca;
+    background: linear-gradient(180deg, #ef4444, #b91c1c);
+    box-shadow: 0 6px 18px rgba(220, 38, 38, 0.45);
+  }
+
+  #btnResultRetry:active {
+    transform: scale(0.97);
+  }
+
+  /* 下部専用コントロールパネル */
+  #controlDock {
+    flex: 0 0 auto;
+    width: 100%;
+    padding: 8px calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+    background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+    border-top: 2px solid #334155;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    z-index: 30;
+  }
+
+  .dock-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .dock-btn {
+    flex: 1 1 0;
+    max-width: 240px;
+    min-height: 54px;
+    border-radius: 14px;
+    border: 1.5px solid rgba(148, 197, 255, 0.36);
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-family: inherit;
+    font-weight: 800;
+    color: #f8fafc;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    transition: transform 0.08s ease, box-shadow 0.14s ease, border-color 0.14s ease, opacity 0.18s ease, background 0.14s ease;
+  }
+
+  .dock-btn:active {
+    transform: scale(0.96);
+  }
+
+  .dock-btn-title {
+    font-size: 14px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .dock-btn-sub {
+    font-size: 10px;
+    font-weight: 600;
+    color: #cbd5e1;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+
+  .pitch-btn {
+    background: linear-gradient(180deg, #1e3357, #12213d);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .pitch-btn.dimmed {
+    opacity: 0.55;
+  }
+
+  #btnPitchDown.active {
+    background: linear-gradient(180deg, #f59e0b, #b45309);
+    border-color: #fde68a;
+    box-shadow: 0 0 18px rgba(245, 158, 11, 0.72);
+    transform: scale(0.97);
+  }
+
+  #btnPitchUp.active {
+    background: linear-gradient(180deg, #0ea5e9, #0369a1);
+    border-color: #bae6fd;
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.75);
+    transform: scale(0.97);
+  }
+
+  #btnMainAction {
+    flex: 1.2 1 0;
+    touch-action: manipulation;
+  }
+
+  #btnMainAction.state-aim {
+    background: linear-gradient(180deg, #06b6d4, #0284c7);
+    border-color: #bae6fd;
+  }
+
+  #btnMainAction.state-flying {
+    background: linear-gradient(180deg, #334155, #1e293b);
+    border-color: rgba(148, 163, 184, 0.55);
+  }
+
+  #btnMainAction.state-result {
+    background: linear-gradient(180deg, #10b981, #047857);
+    border-color: #a7f3d0;
+  }
+
+  .dock-hint {
+    text-align: center;
+    font-size: 10px;
+    color: #94a3b8;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  @media (max-width: 480px) {
+    .dock-btn { min-height: 50px; }
+    .dock-btn-title { font-size: 13px; }
+    .hud-pill { padding: 3px 6px; min-width: 46px; }
+    .hud-value { font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+  <div id="gameStage">
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="hudOverlay">
+      <div class="hud-group">
+        <div class="hud-pill">
+          <span class="hud-label">距離</span>
+          <span class="hud-value cyan" id="hudDist">0 m</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">ベスト</span>
+          <span class="hud-value gold" id="hudBest">0 m</span>
+        </div>
+        <div class="hud-pill" id="hudSpeedPill">
+          <span class="hud-label">速度</span>
+          <span class="hud-value" id="hudSpeed">0 km/h</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">高度</span>
+          <span class="hud-value" id="hudAlt">3.6 m</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">HP</span>
+          <div id="hudLives">❤️❤️❤️</div>
+        </div>
+      </div>
+
+      <button id="btnMute" type="button" aria-label="ミュート切替" title="ミュート切替">🔊</button>
+    </div>
+
+    <div id="aimHint">ドラッグで角度＆強さを調整 ／ 離すか下のボタンで発射</div>
+
+    <div id="resultOverlay" aria-hidden="true">
+      <div class="result-card" id="resultCard">
+        <div class="result-kicker" id="resultKicker">フライト結果</div>
+        <h2 class="result-title" id="resultTitle">着地！</h2>
+        <div class="result-badge" id="resultBestBadge">🏆 ベスト記録更新！</div>
+        <div class="result-grid">
+          <div class="result-stat">
+            <div class="result-stat-label">飛行距離</div>
+            <div class="result-stat-val" id="resDist">0 m</div>
+          </div>
+          <div class="result-stat">
+            <div class="result-stat-label">ベスト記録</div>
+            <div class="result-stat-val" id="resBest">0 m</div>
+          </div>
+          <div class="result-stat">
+            <div class="result-stat-label">最高速度</div>
+            <div class="result-stat-val" id="resMaxSpeed">0 km/h</div>
+          </div>
+          <div class="result-stat">
+            <div class="result-stat-label">最高高度</div>
+            <div class="result-stat-val" id="resMaxAlt">0 m</div>
+          </div>
+          <div class="result-stat wide">
+            <span class="result-stat-label">状態 / 原因</span>
+            <span class="result-stat-val" id="resCause">着地完了</span>
+          </div>
+        </div>
+        <button id="btnResultRetry" type="button">🔄 もう一度飛ばす</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="controlDock">
+    <div class="dock-row">
+      <button id="btnPitchDown" class="dock-btn pitch-btn dimmed" type="button" aria-label="機首下げ">
+        <span class="dock-btn-title">機首下げ ▼</span>
+        <span class="dock-btn-sub">↓ / S 長押し</span>
+      </button>
+
+      <button id="btnMainAction" class="dock-btn state-aim" type="button" aria-label="発射・リトライ">
+        <span class="dock-btn-title" id="btnMainTitle">🚀 発射</span>
+        <span class="dock-btn-sub" id="btnMainSub">Space / Enter</span>
+      </button>
+
+      <button id="btnPitchUp" class="dock-btn pitch-btn dimmed" type="button" aria-label="機首上げ">
+        <span class="dock-btn-title">機首上げ ▲</span>
+        <span class="dock-btn-sub">↑ / W 長押し</span>
+      </button>
+    </div>
+    <div class="dock-hint">操作: 画面ドラッグ/上下タップ・ボタン・↑↓ / W S / Space</div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 定数（スクロール速度80%、追い風ゾーン元の細長い寸法 1.0×1.0）
+  // =========================================================================
+  const SCROLL_SPEED_SCALE = 0.80;
+
+  const TAILWIND_WIDTH_SCALE = 1.0;
+  const TAILWIND_HEIGHT_SCALE = 1.0;
+  const TAILWIND_GRAZE_MARGIN = 0.6;
+  const MIN_TAILWIND_EDGE_GAP = 22.0;
+
+  const TAILWIND_ACCEL_MIN = 8.0 * 0.8;   // 6.4 m/s²
+  const TAILWIND_ACCEL_MAX = 50.0 * 0.8;  // 40.0 m/s²
+  const TAILWIND_MAX_SPEED = 56.4;
+  const TAILWIND_RAMP_UP_TIME = 0.6;
+  const TAILWIND_RAMP_DECAY_TIME = 0.35;
+  const TAILWIND_LINGER_TIME = 1.3;
+
+  const MAX_PITCH = 0.72;
+  const MIN_PITCH = -0.68;
+  const LAUNCH_MIN_ANGLE = 6 * Math.PI / 180;
+  const LAUNCH_MAX_ANGLE = 42 * Math.PI / 180;
+  const QUICK_LAUNCH_ANGLE = 24 * Math.PI / 180;
+  const QUICK_LAUNCH_SPEED = 34.7;
+  const MAX_LAUNCH_SPEED = 39.6;
+  const MIN_LAUNCH_POWER = 0.55;
+  const MAX_LAUNCH_POWER = 1.0;
+
+  const G_DIVE = 25.2;
+  const G_CLIMB = 26.4; // G_CLIMB > G_DIVE（無限上昇防止）
+  const DIVE_DRAG = 0.012;
+  const DIVE_SPEED_CAP = 45.0;
+  const CLIMB_DRAG = 0.052;
+  const CLIMB_DRAG_ZOOM = 0.020;
+  const GLIDE_SUPPORT_SPEED = 13.4;
+
+  const LAUNCH_X = 2.0;
+  const LAUNCH_ALT = 3.6;
+  const MAX_HP = 3;
+
+  // =========================================================================
+  // ユーティリティ & 安全ガード
+  // =========================================================================
+  function clamp(v, min, max) {
+    if (!Number.isFinite(v)) return min;
+    return v < min ? min : (v > max ? max : v);
+  }
+
+  function finiteOr(v, fallback) {
+    return Number.isFinite(v) ? v : fallback;
+  }
+
+  function safeDraw(fn) {
+    try {
+      fn();
+    } catch (e) {
+      console.error('draw error:', e);
+    }
+  }
+
+  function safeSetPointerCapture(el, pointerId) {
+    if (!el || typeof el.setPointerCapture !== 'function') return;
+    try {
+      el.setPointerCapture(pointerId);
+    } catch (_) {}
+  }
+
+  function safeReleasePointerCapture(el, pointerId) {
+    if (!el || typeof el.releasePointerCapture !== 'function') return;
+    try {
+      el.releasePointerCapture(pointerId);
+    } catch (_) {}
+  }
+
+  function safeStorageGet(key, fallback) {
+    try {
+      const val = window.localStorage.getItem(key);
+      return val !== null ? val : fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function safeStorageSet(key, val) {
+    try {
+      window.localStorage.setItem(key, String(val));
+    } catch (_) {}
+  }
+
+  // =========================================================================
+  // Web Audio API 手続き型サウンド
+  // =========================================================================
+  const sfx = {
+    ctx: null,
+    muted: false,
+    unlock() {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!this.ctx) this.ctx = new AC();
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      } catch (_) {}
+    },
+    tone(freqStart, freqEnd, duration, type, volume) {
+      if (this.muted || !this.ctx) return;
+      try {
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type || 'sine';
+        osc.frequency.setValueAtTime(Math.max(40, freqStart), now);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+        gain.gain.setValueAtTime(Math.max(0.001, volume || 0.06), now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      } catch (_) {}
+    },
+    launch() {
+      this.tone(175, 560, 0.22, 'triangle', 0.11);
+      this.tone(310, 720, 0.14, 'sine', 0.05);
+    },
+    tailwind(ramp) {
+      const r = clamp(finiteOr(ramp, 0), 0, 1);
+      const base = 300 + r * 400;
+      this.tone(base, base * 1.32, 0.16, 'sine', 0.02 + r * 0.036);
+    },
+    zoom() {
+      this.tone(290, 680, 0.18, 'triangle', 0.052);
+    },
+    balloon() {
+      this.tone(523, 784, 0.11, 'sine', 0.085);
+      setTimeout(() => this.tone(784, 1046, 0.18, 'sine', 0.085), 70);
+    },
+    shot() {
+      this.tone(190, 92, 0.11, 'square', 0.032);
+    },
+    hit() {
+      this.tone(150, 48, 0.26, 'sawtooth', 0.11);
+    },
+    crashWhistle() {
+      this.tone(860, 150, 0.85, 'sine', 0.08);
+      this.tone(420, 95, 0.75, 'sawtooth', 0.045);
+    },
+    crashImpact() {
+      this.tone(110, 36, 0.34, 'sawtooth', 0.14);
+      this.tone(160, 42, 0.28, 'triangle', 0.1);
+    },
+    land() {
+      this.tone(235, 115, 0.2, 'triangle', 0.075);
+    }
+  };
+
+  // =========================================================================
+  // DOM 参照 & 状態変数
+  // =========================================================================
+  let gameStage = null;
+  let canvas = null;
+  let ctx = null;
+
+  let hudDist, hudBest, hudSpeed, hudSpeedPill, hudAlt, hudLives, btnMute, aimHint;
+  let resultOverlay, resultCard, resultKicker, resultTitle, resultBestBadge;
+  let resDist, resBest, resMaxSpeed, resMaxAlt, resCause, btnResultRetry;
+  let btnPitchDown, btnMainAction, btnMainTitle, btnMainSub, btnPitchUp;
+
+  let state = 'AIM'; // 'AIM' | 'FLYING' | 'CRASHING' | 'RESULT'
+  let viewW = 800;
+  let viewH = 480;
+  let dpr = 1;
+  let worldTime = 0;
+  let lastFrameTime = 0;
+  let bestDistance = 0;
+
+  let camX = LAUNCH_X;
+  let camY = LAUNCH_ALT;
+  let basePpm = 14.5;
+  let ppm = 14.5;
+  let camShake = 0;
+  let hitstopTimer = 0;
+  let redFlash = 0;
+  let crashSpin = 0;
+
+  const plane = {
+    x: LAUNCH_X,
+    y: LAUNCH_ALT,
+    vx: 0,
+    vy: 0,
+    speed: 0,
+    pitch: QUICK_LAUNCH_ANGLE,
+    flightAngle: QUICK_LAUNCH_ANGLE,
+    hp: MAX_HP,
+    damageTaken: 0,
+    invulnTimer: 0,
+    maxAlt: LAUNCH_ALT,
+    maxSpeed: 0,
+    inTailwind: false,
+    tailwindRamp: 0,
+    tailwindBoostTimer: 0,
+    tailwindInsideTime: 0,
+    tailwindPopupCooldown: 0,
+    tailwindSfxCooldown: 0,
+    diveZoomCharge: 0,
+    diveHoldTimer: 0,
+    zoomSfxCooldown: 0,
+    zoomPopupCooldown: 0,
+    resultCause: '着地完了',
+    isCrash: false,
+    trail: []
+  };
+
+  const activePointers = new Map();
+  const input = {
+    keys: Object.create(null),
+    pitchBtnUp: false,
+    pitchBtnDown: false,
+    pitchUpPointerId: null,
+    pitchDownPointerId: null,
+    canvasPointerId: null,
+    isDragging: false,
+    dragStartX: 0,
+    dragStartY: 0,
+    dragCurX: 0,
+    dragCurY: 0,
+    canvasHoldPitch: 0,
+    aimAngle: QUICK_LAUNCH_ANGLE,
+    aimPower: 0.78
+  };
+
+  let tailwinds = [];
+  let turrets = [];
+  let projectiles = [];
+  let balloons = [];
+  let ufos = [];
+  let particles = [];
+  let popups = [];
+  let shockwaves = [];
+  let stars = [];
+
+  let nextTailwindX = 240;
+  let nextHighTailwindX = 220;
+  let nextGroundTailwindX = 115;
+  let nextTurretX = 120;
+  let nextBalloonX = 380;
+  let nextUfoX = 1040;
+
+  // =========================================================================
+  // 単一座標変換（紙飛行機を常に画面左30%・高さ50%に固定）
+  // =========================================================================
+  function sanitizePlane() {
+    if (!Number.isFinite(plane.x)) plane.x = LAUNCH_X;
+    if (!Number.isFinite(plane.y)) plane.y = LAUNCH_ALT;
+    if (!Number.isFinite(plane.vx)) plane.vx = 0;
+    if (!Number.isFinite(plane.vy)) plane.vy = 0;
+    if (!Number.isFinite(plane.speed)) plane.speed = 0;
+    if (!Number.isFinite(plane.pitch)) plane.pitch = QUICK_LAUNCH_ANGLE;
+    if (!Number.isFinite(plane.flightAngle)) plane.flightAngle = plane.pitch;
+    if (!Number.isFinite(plane.hp)) plane.hp = MAX_HP;
+    plane.hp = clamp(Math.round(plane.hp), 0, MAX_HP);
+    if (!Number.isFinite(viewW) || viewW < 320) viewW = 800;
+    if (!Number.isFinite(viewH) || viewH < 220) viewH = 480;
+    if (!Number.isFinite(ppm) || ppm < 5 || ppm > 26) ppm = 14.5;
+    camX = plane.x;
+    camY = plane.y;
+  }
+
+  function worldToScreenX(wx) {
+    const res = viewW * 0.30 + (finiteOr(wx, 0) - camX) * ppm;
+    return Number.isFinite(res) ? res : viewW * 0.30;
+  }
+
+  function worldToScreenY(wy) {
+    const res = viewH * 0.50 - (finiteOr(wy, 0) - camY) * ppm;
+    return Number.isFinite(res) ? res : viewH * 0.50;
+  }
+
+  // =========================================================================
+  // 追い風配置ルール（最小エッジ間隔 22.0m・元の細長いサイズ）
+  // =========================================================================
+  function tailwindEdgeDistance(a, b) {
+    const dx = Math.max(0, Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w)));
+    const aMinY = a.y - a.h * 0.5;
+    const aMaxY = a.y + a.h * 0.5;
+    const bMinY = b.y - b.h * 0.5;
+    const bMaxY = b.y + b.h * 0.5;
+    const dy = Math.max(0, Math.max(aMinY - bMaxY, bMinY - aMaxY));
+    return Math.hypot(dx, dy);
+  }
+
+  function hasTailwindSpacingConflict(cand) {
+    for (let i = 0; i < tailwinds.length; i++) {
+      if (tailwindEdgeDistance(cand, tailwinds[i]) < MIN_TAILWIND_EDGE_GAP) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function tryAddTailwindZone(x, y, rawW, rawH, maxAttempts) {
+    const w = rawW * TAILWIND_WIDTH_SCALE;
+    const h = rawH * TAILWIND_HEIGHT_SCALE;
+    const attempts = maxAttempts || 12;
+    let cx = x;
+    for (let i = 0; i < attempts; i++) {
+      const cand = { x: cx, y, w, h };
+      if (!hasTailwindSpacingConflict(cand)) {
+        tailwinds.push(cand);
+        return cand;
+      }
+      cx += 26.0;
+    }
+    return null;
+  }
+
+  function hasTurretOverlap(centerX, minClearance) {
+    for (let i = 0; i < turrets.length; i++) {
+      if (Math.abs(turrets[i].x - centerX) < minClearance) return true;
+    }
+    return false;
+  }
+
+  // =========================================================================
+  // 初期化・リセット・ステージ生成
+  // =========================================================================
+  function initStars() {
+    stars = [];
+    for (let i = 0; i < 80; i++) {
+      stars.push({
+        x: Math.random(),
+        y: Math.random() * 0.65,
+        r: 0.9 + Math.random() * 1.6,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+  }
+
+  function resetAllInputs() {
+    input.keys = Object.create(null);
+    input.pitchBtnUp = false;
+    input.pitchBtnDown = false;
+    input.canvasHoldPitch = 0;
+    activePointers.clear();
+
+    if (input.pitchUpPointerId !== null) {
+      safeReleasePointerCapture(btnPitchUp, input.pitchUpPointerId);
+      input.pitchUpPointerId = null;
+    }
+    if (input.pitchDownPointerId !== null) {
+      safeReleasePointerCapture(btnPitchDown, input.pitchDownPointerId);
+      input.pitchDownPointerId = null;
+    }
+    if (input.canvasPointerId !== null) {
+      safeReleasePointerCapture(canvas, input.canvasPointerId);
+      input.canvasPointerId = null;
+    }
+    input.isDragging = false;
+    if (canvas) canvas.classList.remove('dragging');
+    if (btnPitchUp) btnPitchUp.classList.remove('active');
+    if (btnPitchDown) btnPitchDown.classList.remove('active');
+  }
+
+  function resetGame() {
+    state = 'AIM';
+    resetAllInputs();
+
+    plane.x = LAUNCH_X;
+    plane.y = LAUNCH_ALT;
+    plane.vx = 0;
+    plane.vy = 0;
+    plane.speed = 0;
+    plane.pitch = QUICK_LAUNCH_ANGLE;
+    plane.flightAngle = QUICK_LAUNCH_ANGLE;
+    plane.hp = MAX_HP;
+    plane.damageTaken = 0;
+    plane.invulnTimer = 0;
+    plane.maxAlt = LAUNCH_ALT;
+    plane.maxSpeed = 0;
+    plane.inTailwind = false;
+    plane.tailwindRamp = 0;
+    plane.tailwindBoostTimer = 0;
+    plane.tailwindInsideTime = 0;
+    plane.tailwindPopupCooldown = 0;
+    plane.tailwindSfxCooldown = 0;
+    plane.diveZoomCharge = 0;
+    plane.diveHoldTimer = 0;
+    plane.zoomSfxCooldown = 0;
+    plane.zoomPopupCooldown = 0;
+    plane.resultCause = '着地完了';
+    plane.isCrash = false;
+    plane.trail = [];
+
+    input.aimAngle = QUICK_LAUNCH_ANGLE;
+    input.aimPower = 0.78;
+
+    camX = LAUNCH_X;
+    camY = LAUNCH_ALT;
+    basePpm = clamp(viewH / 34, 11.5, 16.0);
+    ppm = basePpm;
+    camShake = 0;
+    hitstopTimer = 0;
+    redFlash = 0;
+    crashSpin = 0;
+
+    tailwinds = [];
+    turrets = [];
+    projectiles = [];
+    balloons = [];
+    ufos = [];
+    particles = [];
+    popups = [];
+    shockwaves = [];
+
+    // 初期保証の追い風（100m & 180m、元の細長い寸法）
+    tryAddTailwindZone(100, 12.5, 18.0, 4.0, 8);
+    tryAddTailwindZone(180, 16.0, 19.0, 4.2, 8);
+
+    nextTailwindX = 240;
+    nextHighTailwindX = 230;
+    nextGroundTailwindX = 105 + Math.random() * 45;
+    nextTurretX = 120;
+    nextBalloonX = 380 + Math.random() * 70;
+    nextUfoX = 1040;
+
+    ensureEntitiesAhead(460);
+    sanitizePlane();
+    updateUI();
+  }
+
+  function ensureEntitiesAhead(targetX) {
+    // 1. 地上砲台（120m〜、1000m+は緩やかなホーミング）
+    while (nextTurretX < targetX) {
+      const homing = nextTurretX >= 1000;
+      turrets.push({
+        x: nextTurretX,
+        homing,
+        aimAngle: Math.PI * 0.72,
+        cooldown: 1.5 + Math.random() * 1.1,
+        telegraph: 0
+      });
+      nextTurretX += homing ? (95 + Math.random() * 50) : (115 + Math.random() * 45);
+    }
+
+    // 2. 通常高度 追い風（長さ 14–22m, 厚み 3.2–4.8m）
+    while (nextTailwindX < targetX) {
+      const w = 14.0 + Math.random() * 8.0;
+      const h = 3.2 + Math.random() * 1.6;
+      const y = 9.0 + Math.random() * 15.0;
+      tryAddTailwindZone(nextTailwindX, y, w, h, 8);
+      nextTailwindX += 68 + Math.random() * 44;
+    }
+
+    // 3. 高高度ボーナス 追い風（長さ 14–22m, 厚み 3.2–4.8m）
+    while (nextHighTailwindX < targetX) {
+      const w = 14.0 + Math.random() * 8.0;
+      const h = 3.2 + Math.random() * 1.6;
+      const y = 26.0 + Math.random() * 20.0;
+      tryAddTailwindZone(nextHighTailwindX, y, w, h, 8);
+      nextHighTailwindX += 85 + Math.random() * 55;
+    }
+
+    // 4. 地上付近 追い風（長さ 14–22m, 厚み 3.2–4.2m, y = 3.4–6.2m, 砲台から>=20m離す）
+    while (nextGroundTailwindX < targetX) {
+      const w = 14.0 + Math.random() * 8.0;
+      const h = 3.2 + Math.random() * 1.0;
+      let gx = nextGroundTailwindX;
+      let guard = 0;
+      while (hasTurretOverlap(gx + w * 0.5, 20) && guard < 12) {
+        gx += 24 + Math.random() * 10;
+        guard++;
+      }
+      const gy = clamp(3.4 + Math.random() * 2.8, h * 0.5 + 1.3, 6.2);
+      const placed = tryAddTailwindZone(gx, gy, w, h, 8);
+      const baseX = placed ? placed.x : gx;
+      nextGroundTailwindX = baseX + 80 + Math.random() * 60;
+    }
+
+    // 5. 希少 1UPバルーン（380m〜）
+    while (nextBalloonX < targetX) {
+      balloons.push({
+        x: nextBalloonX,
+        baseY: 11 + Math.random() * 22,
+        y: 18,
+        phase: Math.random() * Math.PI * 2,
+        popped: false
+      });
+      nextBalloonX += 460 + Math.random() * 240;
+    }
+
+    // 6. 大きな8の字UFO（1000m〜）
+    while (nextUfoX < targetX) {
+      ufos.push({
+        anchorX: nextUfoX,
+        anchorY: 18 + Math.random() * 24,
+        x: nextUfoX,
+        y: 28,
+        ampX: 18 + Math.random() * 8,
+        ampY: 11 + Math.random() * 4,
+        phase: Math.random() * Math.PI * 2,
+        trail: []
+      });
+      nextUfoX += 240 + Math.random() * 140;
+    }
+  }
+
+  function cleanupBehind(minX) {
+    tailwinds = tailwinds.filter((t) => t.x + t.w > minX);
+    turrets = turrets.filter((t) => t.x > minX);
+    balloons = balloons.filter((b) => !b.popped && b.x > minX);
+    ufos = ufos.filter((u) => u.anchorX + u.ampX > minX);
+  }
+
+  // =========================================================================
+  // エフェクト・発射・ダメージ・墜落
+  // =========================================================================
+  function spawnParticles(wx, wy, count, color, minSpd, maxSpd, minSize, maxSize, life, gravityScale) {
+    const gs = gravityScale !== undefined ? gravityScale : 1;
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = minSpd + Math.random() * (maxSpd - minSpd);
+      particles.push({
+        x: wx,
+        y: wy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        size: minSize + Math.random() * (maxSize - minSize),
+        color,
+        life: life * (0.7 + Math.random() * 0.5),
+        maxLife: life,
+        g: 9.5 * gs
+      });
+    }
+  }
+
+  function spawnPopup(wx, wy, text, color) {
+    popups.push({ x: wx, y: wy, text, color, life: 1.05, maxLife: 1.05 });
+  }
+
+  function launch(speed, angleRad) {
+    if (state !== 'AIM') return;
+    sfx.unlock();
+    sfx.launch();
+
+    const safeSpeed = clamp(finiteOr(speed, QUICK_LAUNCH_SPEED), MAX_LAUNCH_SPEED * MIN_LAUNCH_POWER, MAX_LAUNCH_SPEED);
+    const safeAngle = clamp(finiteOr(angleRad, QUICK_LAUNCH_ANGLE), LAUNCH_MIN_ANGLE, LAUNCH_MAX_ANGLE);
+
+    plane.speed = safeSpeed;
+    plane.pitch = safeAngle;
+    plane.flightAngle = safeAngle;
+    plane.vx = Math.cos(safeAngle) * safeSpeed;
+    plane.vy = Math.sin(safeAngle) * safeSpeed;
+    plane.maxSpeed = safeSpeed;
+    plane.maxAlt = Math.max(plane.maxAlt, plane.y);
+    plane.trail = [];
+
+    state = 'FLYING';
+    input.isDragging = false;
+    input.canvasHoldPitch = 0;
+    if (input.canvasPointerId !== null) {
+      safeReleasePointerCapture(canvas, input.canvasPointerId);
+      input.canvasPointerId = null;
+    }
+    canvas.classList.remove('dragging');
+
+    spawnParticles(plane.x - 1.0, plane.y - 0.3, 14, '#fef08a', 2, 10, 2, 4.5, 0.4);
+    spawnParticles(plane.x - 0.6, plane.y, 10, '#e0f2fe', 1.5, 8, 2.5, 4.5, 0.45);
+    updateUI();
+  }
+
+  function finishFlight(cause, isCrash) {
+    if (state === 'RESULT') return;
+    state = 'RESULT';
+    resetAllInputs();
+    plane.resultCause = cause;
+    plane.isCrash = !!isCrash;
+
+    const finalDist = Math.max(0, Math.floor(plane.x));
+    const isNewBest = finalDist > bestDistance;
+    if (isNewBest) {
+      bestDistance = finalDist;
+      safeStorageSet('paper_plane_best_m', bestDistance);
+    }
+
+    resultCard.classList.toggle('crash', plane.isCrash);
+    resultKicker.textContent = plane.isCrash ? '緊急墜落レポート' : 'フライト結果';
+    resultTitle.textContent = plane.isCrash ? '墜落！' : '着地！';
+    resultBestBadge.classList.toggle('show', isNewBest);
+    resDist.textContent = `${finalDist} m`;
+    resBest.textContent = `${Math.floor(bestDistance)} m`;
+    resMaxSpeed.textContent = `${Math.round(plane.maxSpeed * 3.6 * SCROLL_SPEED_SCALE)} km/h`;
+    resMaxAlt.textContent = `${Math.round(plane.maxAlt)} m`;
+    resCause.textContent = cause;
+    updateUI();
+  }
+
+  function startCrash(cause) {
+    if (state !== 'FLYING') return;
+    state = 'CRASHING';
+    plane.resultCause = cause;
+    plane.isCrash = true;
+    hitstopTimer = 0.14;
+    camShake = 18;
+    redFlash = 0.78;
+    crashSpin = 0;
+    plane.vy = Math.min(plane.vy, 3.0);
+    plane.vx = Math.max(plane.vx * 0.65, 8.0);
+    sfx.crashWhistle();
+    spawnPopup(plane.x, plane.y + 2.8, 'HP 0！墜落！', '#fb7185');
+    spawnParticles(plane.x, plane.y, 20, '#334155', 3, 12, 3, 6.5, 0.7, 0.3);
+    spawnParticles(plane.x, plane.y, 14, '#f8fafc', 4, 14, 2.5, 5.0, 0.8, 0.6);
+    updateUI();
+  }
+
+  function takeDamage(cause) {
+    if (plane.invulnTimer > 0 || state !== 'FLYING') return;
+    plane.hp = Math.max(0, plane.hp - 1);
+    plane.damageTaken += 1;
+    plane.invulnTimer = 1.2;
+    camShake = Math.max(camShake, 10);
+    redFlash = Math.max(redFlash, 0.42);
+    sfx.hit();
+
+    if (plane.hp <= 0) {
+      startCrash(cause || '機体損傷');
+      return;
+    }
+
+    spawnPopup(plane.x, plane.y + 2.4, '-1 HP', '#fb7185');
+    spawnParticles(plane.x, plane.y, 16, '#fb7185', 3, 12, 2.5, 5.5, 0.46);
+    updateUI();
+  }
+
+  // =========================================================================
+  // UI 同期
+  // =========================================================================
+  function isKeyUp() {
+    return !!(input.keys.ArrowUp || input.keys.KeyW);
+  }
+
+  function isKeyDown() {
+    return !!(input.keys.ArrowDown || input.keys.KeyS);
+  }
+
+  function updateUI() {
+    const distM = Math.max(0, Math.floor(plane.x));
+    const altM = Math.max(0, plane.y).toFixed(1);
+    const spdKmh = Math.round(plane.speed * 3.6 * SCROLL_SPEED_SCALE);
+
+    hudDist.textContent = `${distM} m`;
+    hudBest.textContent = `${Math.floor(bestDistance)} m`;
+    hudSpeed.textContent = `${spdKmh} km/h`;
+    hudAlt.textContent = `${altM} m`;
+
+    const ramp = clamp(plane.tailwindRamp, 0, 1);
+    if (ramp > 0.05) {
+      hudSpeedPill.style.borderColor = `rgba(56, 189, 248, ${0.42 + ramp * 0.58})`;
+      hudSpeedPill.style.boxShadow = `0 0 ${Math.round(ramp * 18)}px rgba(56, 189, 248, ${(ramp * 0.9).toFixed(2)})`;
+      hudSpeedPill.style.background = `rgba(8, 76, 128, ${(0.78 + ramp * 0.16).toFixed(2)})`;
+    } else {
+      hudSpeedPill.style.borderColor = 'rgba(148, 163, 184, 0.35)';
+      hudSpeedPill.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.28)';
+      hudSpeedPill.style.background = 'rgba(15, 23, 42, 0.78)';
+    }
+
+    hudLives.innerHTML = '❤️'.repeat(plane.hp) + '<span style="opacity:0.25">' + '❤️'.repeat(Math.max(0, MAX_HP - plane.hp)) + '</span>';
+
+    aimHint.style.display = (state === 'AIM') ? 'block' : 'none';
+    const isRes = (state === 'RESULT');
+    resultOverlay.classList.toggle('visible', isRes);
+    resultOverlay.setAttribute('aria-hidden', isRes ? 'false' : 'true');
+
+    btnPitchDown.classList.toggle('dimmed', state !== 'FLYING');
+    btnPitchUp.classList.toggle('dimmed', state !== 'FLYING');
+    btnPitchDown.classList.toggle('active', state === 'FLYING' && (input.pitchBtnDown || isKeyDown() || input.canvasHoldPitch < 0));
+    btnPitchUp.classList.toggle('active', state === 'FLYING' && (input.pitchBtnUp || isKeyUp() || input.canvasHoldPitch > 0));
+
+    btnMainAction.classList.remove('state-aim', 'state-flying', 'state-result');
+    if (state === 'AIM') {
+      btnMainAction.classList.add('state-aim');
+      btnMainTitle.textContent = '🚀 発射';
+      btnMainSub.textContent = 'Space / Enter';
+    } else if (state === 'FLYING' || state === 'CRASHING') {
+      btnMainAction.classList.add('state-flying');
+      btnMainTitle.textContent = '🔄 リトライ';
+      btnMainSub.textContent = '最初から飛ばす';
+    } else {
+      btnMainAction.classList.add('state-result');
+      btnMainTitle.textContent = '🔄 もう一度';
+      btnMainSub.textContent = 'Space / Enter';
+    }
+
+    btnMute.textContent = sfx.muted ? '🔇' : '🔊';
+  }
+
+  // =========================================================================
+  // 入力ハンドラ（3重入力・安全なpointer capture・完全cleanup）
+  // =========================================================================
+  function computeAimFromDrag(dx, dy) {
+    const dist = Math.hypot(dx, dy);
+    if (dist < 6) {
+      return { angle: QUICK_LAUNCH_ANGLE, power: 0.78, speed: QUICK_LAUNCH_SPEED };
+    }
+    const maxPull = Math.min(viewW, viewH) * 0.36;
+    const raw = clamp(dist / Math.max(80, maxPull), 0, 1);
+    const power = MIN_LAUNCH_POWER + raw * (MAX_LAUNCH_POWER - MIN_LAUNCH_POWER);
+
+    let vxDir, vyDir;
+    if (dx < -4) {
+      vxDir = -dx;
+      vyDir = dy;
+    } else {
+      vxDir = Math.abs(dx) + 8;
+      vyDir = -dy;
+    }
+    const angle = clamp(Math.atan2(vyDir, Math.max(1, vxDir)), LAUNCH_MIN_ANGLE, LAUNCH_MAX_ANGLE);
+    return { angle, power, speed: MAX_LAUNCH_SPEED * power };
+  }
+
+  function bindInputs() {
+    canvas.addEventListener('pointerdown', (e) => {
+      sfx.unlock();
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (input.canvasPointerId !== null) return;
+      input.canvasPointerId = e.pointerId;
+      input.isDragging = true;
+      input.dragStartX = e.clientX;
+      input.dragStartY = e.clientY;
+      input.dragCurX = e.clientX;
+      input.dragCurY = e.clientY;
+
+      if (state === 'FLYING') {
+        const rect = canvas.getBoundingClientRect();
+        input.canvasHoldPitch = (e.clientY - rect.top) < rect.height * 0.5 ? 1 : -1;
+      }
+
+      canvas.classList.add('dragging');
+      safeSetPointerCapture(canvas, e.pointerId);
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (!input.isDragging || e.pointerId !== input.canvasPointerId) return;
+      input.dragCurX = e.clientX;
+      input.dragCurY = e.clientY;
+
+      if (state === 'AIM') {
+        const aim = computeAimFromDrag(e.clientX - input.dragStartX, e.clientY - input.dragStartY);
+        input.aimAngle = aim.angle;
+        input.aimPower = aim.power;
+        plane.pitch = aim.angle;
+        plane.flightAngle = aim.angle;
+      } else if (state === 'FLYING') {
+        const rect = canvas.getBoundingClientRect();
+        input.canvasHoldPitch = (e.clientY - rect.top) < rect.height * 0.5 ? 1 : -1;
+      }
+    });
+
+    const handleCanvasEnd = (e) => {
+      activePointers.delete(e.pointerId);
+      if (!input.isDragging || e.pointerId !== input.canvasPointerId) return;
+      const dx = e.clientX - input.dragStartX;
+      const dy = e.clientY - input.dragStartY;
+
+      input.isDragging = false;
+      input.canvasHoldPitch = 0;
+      safeReleasePointerCapture(canvas, input.canvasPointerId);
+      input.canvasPointerId = null;
+      canvas.classList.remove('dragging');
+
+      if (state === 'AIM') {
+        const aim = computeAimFromDrag(dx, dy);
+        launch(aim.speed, aim.angle);
+      }
+    };
+
+    canvas.addEventListener('pointerup', handleCanvasEnd);
+    canvas.addEventListener('pointercancel', handleCanvasEnd);
+
+    function bindPitchButton(btn, isUp) {
+      const setActive = (val, pid) => {
+        if (isUp) {
+          input.pitchBtnUp = val;
+          if (!val) {
+            safeReleasePointerCapture(btn, input.pitchUpPointerId);
+            input.pitchUpPointerId = null;
+          } else if (pid !== undefined) {
+            input.pitchUpPointerId = pid;
+            safeSetPointerCapture(btn, pid);
+          }
+        } else {
+          input.pitchBtnDown = val;
+          if (!val) {
+            safeReleasePointerCapture(btn, input.pitchDownPointerId);
+            input.pitchDownPointerId = null;
+          } else if (pid !== undefined) {
+            input.pitchDownPointerId = pid;
+            safeSetPointerCapture(btn, pid);
+          }
+        }
+        updateUI();
+      };
+
+      btn.addEventListener('pointerdown', (e) => {
+        sfx.unlock();
+        setActive(true, e.pointerId);
+      });
+      btn.addEventListener('pointerup', () => setActive(false));
+      btn.addEventListener('pointercancel', () => setActive(false));
+      btn.addEventListener('pointerleave', () => setActive(false));
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+
+    bindPitchButton(btnPitchUp, true);
+    bindPitchButton(btnPitchDown, false);
+
+    btnMainAction.addEventListener('click', () => {
+      sfx.unlock();
+      if (state === 'AIM') {
+        launch(QUICK_LAUNCH_SPEED, QUICK_LAUNCH_ANGLE);
+      } else {
+        resetGame();
+      }
+    });
+
+    btnResultRetry.addEventListener('click', () => {
+      sfx.unlock();
+      resetGame();
+    });
+
+    btnMute.addEventListener('click', () => {
+      sfx.unlock();
+      sfx.muted = !sfx.muted;
+      updateUI();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'Space') {
+        e.preventDefault();
+      }
+      sfx.unlock();
+      input.keys[e.code] = true;
+
+      if (e.code === 'Space' || e.code === 'Enter') {
+        if (state === 'AIM') {
+          launch(QUICK_LAUNCH_SPEED, QUICK_LAUNCH_ANGLE);
+        } else if (state === 'RESULT') {
+          resetGame();
+        }
+      } else if (e.code === 'KeyR') {
+        resetGame();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      input.keys[e.code] = false;
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      activePointers.delete(e.pointerId);
+      if (input.isDragging && e.pointerId === input.canvasPointerId) handleCanvasEnd(e);
+      if (input.pitchBtnUp && e.pointerId === input.pitchUpPointerId) {
+        input.pitchBtnUp = false;
+        input.pitchUpPointerId = null;
+      }
+      if (input.pitchBtnDown && e.pointerId === input.pitchDownPointerId) {
+        input.pitchBtnDown = false;
+        input.pitchDownPointerId = null;
+      }
+    });
+    window.addEventListener('pointercancel', resetAllInputs);
+    window.addEventListener('blur', resetAllInputs);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) resetAllInputs();
+    });
+  }
+
+  // =========================================================================
+  // 同期リサイズ
+  // =========================================================================
+  function resizeCanvas() {
+    if (!gameStage || !canvas || !ctx) return;
+    const rect = gameStage.getBoundingClientRect();
+    const w = Math.max(320, Math.floor(rect.width > 0 ? rect.width : window.innerWidth));
+    const h = Math.max(220, Math.floor(rect.height > 0 ? rect.height : Math.floor(window.innerHeight * 0.72)));
+    dpr = clamp(window.devicePixelRatio || 1, 1, 2);
+
+    viewW = w;
+    viewH = h;
+    basePpm = clamp(viewH / 34, 11.5, 16.0);
+    if (state === 'AIM') ppm = basePpm;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // =========================================================================
+  // 更新ループ（物理・エンティティ・粒子は simDt = dt * SCROLL_SPEED_SCALE）
+  // =========================================================================
+  function update(dt) {
+    // リアルdtで管理するカメラシェイク・赤フラッシュ・ヒットストップ
+    if (camShake > 0) camShake = Math.max(0, camShake - dt * 26);
+    if (redFlash > 0) redFlash = Math.max(0, redFlash - dt * 1.4);
+    if (hitstopTimer > 0) {
+      hitstopTimer = Math.max(0, hitstopTimer - dt);
+      return;
+    }
+
+    const simDt = dt * SCROLL_SPEED_SCALE;
+    worldTime += simDt;
+
+    if (plane.invulnTimer > 0) plane.invulnTimer = Math.max(0, plane.invulnTimer - simDt);
+    if (plane.tailwindBoostTimer > 0) plane.tailwindBoostTimer = Math.max(0, plane.tailwindBoostTimer - simDt);
+    if (plane.tailwindPopupCooldown > 0) plane.tailwindPopupCooldown = Math.max(0, plane.tailwindPopupCooldown - simDt);
+    if (plane.tailwindSfxCooldown > 0) plane.tailwindSfxCooldown = Math.max(0, plane.tailwindSfxCooldown - simDt);
+    if (plane.zoomSfxCooldown > 0) plane.zoomSfxCooldown = Math.max(0, plane.zoomSfxCooldown - simDt);
+    if (plane.zoomPopupCooldown > 0) plane.zoomPopupCooldown = Math.max(0, plane.zoomPopupCooldown - simDt);
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * simDt;
+      p.y += p.vy * simDt;
+      p.vy -= p.g * simDt;
+      p.life -= simDt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    for (let i = popups.length - 1; i >= 0; i--) {
+      const f = popups[i];
+      f.y += 3.0 * simDt;
+      f.life -= simDt;
+      if (f.life <= 0) popups.splice(i, 1);
+    }
+
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const sw = shockwaves[i];
+      sw.r += 28 * simDt;
+      sw.life -= simDt;
+      if (sw.life <= 0) shockwaves.splice(i, 1);
+    }
+
+    if (state === 'AIM') {
+      if (isKeyUp()) {
+        input.aimAngle = clamp(input.aimAngle + 1.15 * dt, LAUNCH_MIN_ANGLE, LAUNCH_MAX_ANGLE);
+        plane.pitch = input.aimAngle;
+        plane.flightAngle = input.aimAngle;
+      } else if (isKeyDown()) {
+        input.aimAngle = clamp(input.aimAngle - 1.15 * dt, LAUNCH_MIN_ANGLE, LAUNCH_MAX_ANGLE);
+        plane.pitch = input.aimAngle;
+        plane.flightAngle = input.aimAngle;
+      }
+      sanitizePlane();
+      return;
+    }
+
+    // 墜落シークエンス
+    if (state === 'CRASHING') {
+      crashSpin += 9.5 * simDt;
+      plane.vy -= 22.0 * simDt;
+      plane.vx = Math.max(4.0, plane.vx - 5.0 * simDt);
+      plane.x += plane.vx * simDt;
+      plane.y += plane.vy * simDt;
+      plane.flightAngle = -0.6 + Math.sin(crashSpin) * 1.4;
+
+      if (Math.random() < 0.85) {
+        spawnParticles(plane.x, plane.y, 1, '#334155', 0.5, 3.0, 3.5, 6.5, 0.7, -0.25);
+      }
+      if (Math.random() < 0.5) {
+        spawnParticles(plane.x, plane.y, 1, '#f8fafc', 1.0, 5.0, 2.0, 4.0, 0.8, 0.45);
+      }
+
+      if (plane.y <= 0.35) {
+        plane.y = 0.35;
+        camShake = 20;
+        redFlash = 0.55;
+        sfx.crashImpact();
+        shockwaves.push({ x: plane.x, y: 0.4, r: 1.0, life: 0.55, maxLife: 0.55 });
+        spawnParticles(plane.x, 0.5, 24, '#78350f', 3, 14, 2.5, 6.0, 0.75);
+        spawnParticles(plane.x, 0.6, 18, '#f8fafc', 4, 16, 2.5, 5.0, 0.85);
+        spawnParticles(plane.x, 0.7, 14, '#334155', 2, 10, 4.0, 8.0, 0.9, -0.2);
+        finishFlight(plane.resultCause, true);
+      }
+      sanitizePlane();
+      return;
+    }
+
+    if (state !== 'FLYING') return;
+
+    // 1. 追い風判定（元の細長い寸法 + 上下かすり猶予 0.6m）
+    plane.inTailwind = false;
+    for (let i = 0; i < tailwinds.length; i++) {
+      const tw = tailwinds[i];
+      if (
+        plane.x >= tw.x &&
+        plane.x <= tw.x + tw.w &&
+        plane.y >= tw.y - tw.h * 0.5 - TAILWIND_GRAZE_MARGIN &&
+        plane.y <= tw.y + tw.h * 0.5 + TAILWIND_GRAZE_MARGIN
+      ) {
+        plane.inTailwind = true;
+        break;
+      }
+    }
+
+    // 2. 徐々に立ち上がる追い風ランプ（突入キックなし）
+    if (plane.inTailwind) {
+      plane.tailwindRamp = clamp(plane.tailwindRamp + simDt / TAILWIND_RAMP_UP_TIME, 0, 1);
+      plane.tailwindBoostTimer = TAILWIND_LINGER_TIME;
+      plane.tailwindInsideTime += simDt;
+      if (plane.tailwindInsideTime > 0.14 && plane.tailwindPopupCooldown <= 0) {
+        spawnPopup(plane.x, plane.y + 2.4, 'BOOST!', '#38bdf8');
+        plane.tailwindPopupCooldown = 1.4;
+      }
+    } else {
+      plane.tailwindInsideTime = 0;
+      plane.tailwindRamp = clamp(plane.tailwindRamp - simDt / TAILWIND_RAMP_DECAY_TIME, 0, 1);
+    }
+
+    // 3. ピッチ操作
+    const upActive = input.pitchBtnUp || isKeyUp() || input.canvasHoldPitch > 0;
+    const downActive = input.pitchBtnDown || isKeyDown() || input.canvasHoldPitch < 0;
+    if (upActive && !downActive) {
+      plane.pitch += 2.8 * dt;
+    } else if (downActive && !upActive) {
+      plane.pitch -= 2.35 * dt;
+    } else {
+      plane.pitch += (-0.078 - plane.pitch) * Math.min(1, dt * 0.28);
+    }
+    plane.pitch = clamp(plane.pitch, MIN_PITCH, MAX_PITCH);
+
+    // 4. ダイブズームチャージ
+    if (plane.pitch < -0.10) {
+      const spdFactor = clamp(plane.speed / 28.0, 0.5, 1.35);
+      plane.diveZoomCharge = Math.min(1.0, plane.diveZoomCharge + (-Math.sin(plane.pitch)) * 1.65 * spdFactor * simDt);
+      plane.diveHoldTimer = 0.38;
+    } else if (plane.pitch > 0) {
+      if (plane.diveHoldTimer > 0) plane.diveHoldTimer = Math.max(0, plane.diveHoldTimer - simDt);
+      plane.diveZoomCharge = Math.max(0, plane.diveZoomCharge - 0.38 * simDt);
+    } else if (plane.diveHoldTimer > 0) {
+      plane.diveHoldTimer = Math.max(0, plane.diveHoldTimer - simDt);
+    } else {
+      plane.diveZoomCharge = Math.max(0, plane.diveZoomCharge - 0.45 * simDt);
+    }
+
+    const isZoomState = (plane.diveZoomCharge > 0 || plane.diveHoldTimer > 0);
+    plane.flightAngle += (plane.pitch - plane.flightAngle) * Math.min(1, dt * (isZoomState && plane.pitch > 0 ? 10.5 : 5.2));
+
+    const sinP = Math.sin(plane.flightAngle);
+    const cosP = Math.cos(plane.flightAngle);
+    const isClimbing = plane.flightAngle > 0.005;
+    let spd = plane.speed;
+
+    // 5. 追い風：80%加速度の二次イージング加速
+    if (plane.tailwindRamp > 0 && spd < TAILWIND_MAX_SPEED) {
+      const rampEase = plane.tailwindRamp * plane.tailwindRamp;
+      const rawAccel = TAILWIND_ACCEL_MIN + (TAILWIND_ACCEL_MAX - TAILWIND_ACCEL_MIN) * rampEase;
+      const taper = clamp((TAILWIND_MAX_SPEED - spd) / 10.0, 0, 1);
+      spd = Math.min(TAILWIND_MAX_SPEED, spd + rawAccel * taper * simDt);
+    }
+
+    if (plane.inTailwind) {
+      if (plane.tailwindSfxCooldown <= 0) {
+        sfx.tailwind(plane.tailwindRamp);
+        plane.tailwindSfxCooldown = 0.22;
+      }
+      if (Math.random() < 0.25 + plane.tailwindRamp * 0.65) {
+        spawnParticles(plane.x - 1.2, plane.y + (Math.random() - 0.5) * 1.1, 1, '#38bdf8', 2, 7, 2, 4.2, 0.32);
+      }
+    } else if (isClimbing) {
+      const drag = (isZoomState || plane.tailwindBoostTimer > 0) ? CLIMB_DRAG_ZOOM : CLIMB_DRAG;
+      spd -= (G_CLIMB * sinP + drag * spd) * simDt;
+    } else if (plane.flightAngle < -0.05) {
+      spd -= sinP * G_DIVE * simDt;
+      spd -= DIVE_DRAG * spd * simDt;
+      if (spd > DIVE_SPEED_CAP && plane.tailwindBoostTimer <= 0) {
+        spd -= (spd - DIVE_SPEED_CAP) * 0.7 * simDt;
+      }
+    } else {
+      spd -= (0.12 + 0.0038 * spd * spd) * simDt;
+      if (spd < GLIDE_SUPPORT_SPEED) {
+        spd += (GLIDE_SUPPORT_SPEED - spd) * Math.min(1, simDt * 1.15);
+      }
+    }
+
+    spd = clamp(spd, 11.4, TAILWIND_MAX_SPEED);
+    plane.speed = spd;
+    if (spd > plane.maxSpeed) plane.maxSpeed = spd;
+
+    if (isClimbing && isZoomState && plane.pitch > 0.12 && spd > 24) {
+      if (Math.random() < 0.75) {
+        spawnParticles(plane.x - 0.8, plane.y - 0.4, 1, '#bae6fd', 1.5, 4.5, 2, 3.6, 0.3);
+      }
+      if (plane.zoomSfxCooldown <= 0) {
+        sfx.zoom();
+        plane.zoomSfxCooldown = 0.7;
+      }
+      if (plane.zoomPopupCooldown <= 0) {
+        spawnPopup(plane.x, plane.y + 2.5, 'ZOOM!', '#7dd3fc');
+        plane.zoomPopupCooldown = 1.6;
+      }
+    }
+
+    // 6. 垂直速度 vy（無限上昇防止 smoothstep）
+    let targetVy;
+    if (isClimbing) {
+      const t = clamp((spd - 18.0) / (26.4 - 18.0), 0, 1);
+      const climbAuthority = t * t * (3 - 2 * t);
+      const gentleSink = 1.8 + 1.1 * Math.max(0, sinP);
+      const climbVy = spd * sinP * climbAuthority - (1 - climbAuthority) * gentleSink;
+      targetVy = Math.min(spd * sinP, climbVy);
+      if (plane.inTailwind) targetVy = Math.max(targetVy, spd * sinP) + 2.8 * plane.tailwindRamp;
+    } else {
+      const isGentle = plane.flightAngle >= -0.28 && plane.flightAngle <= 0.07;
+      targetVy = spd * sinP * (isGentle ? 0.8 : 1.0) - (isGentle ? 0.85 : 0.9);
+      if (plane.inTailwind) targetVy += 2.6 * plane.tailwindRamp;
+    }
+
+    const vyBlend = (isClimbing && isZoomState && spd > 20) ? 12.0 : 5.2;
+    plane.vx = cosP * spd;
+    plane.vy += (targetVy - plane.vy) * Math.min(1, simDt * vyBlend);
+
+    plane.x += plane.vx * simDt;
+    plane.y += plane.vy * simDt;
+    if (plane.y > plane.maxAlt) plane.maxAlt = plane.y;
+
+    const trailBoost = Math.max(
+      plane.tailwindRamp,
+      plane.tailwindBoostTimer > 0 ? (plane.tailwindBoostTimer / TAILWIND_LINGER_TIME) * 0.45 : 0
+    );
+    plane.trail.push({ x: plane.x, y: plane.y, boost: trailBoost });
+    if (plane.trail.length > 30) plane.trail.shift();
+
+    ensureEntitiesAhead(plane.x + 460);
+    cleanupBehind(plane.x - 180);
+
+    // 7. 動的ズームアウト（カメラ位置は常に plane.x, plane.y 固定）
+    const speedZoom = clamp(1.0 - (spd - 24) * 0.009 - Math.max(0, plane.y - 22) * 0.004, 0.56, 1.0);
+    const targetPpm = clamp(basePpm * speedZoom, 7.2, 16.0);
+    ppm += (targetPpm - ppm) * Math.min(1, dt * 2.5);
+
+    // 8. 1UPバルーン
+    for (let i = 0; i < balloons.length; i++) {
+      const b = balloons[i];
+      if (b.popped) continue;
+      b.y = b.baseY + Math.sin(worldTime * 2.0 + b.phase) * 2.2;
+      if (Math.hypot(plane.x - b.x, plane.y - b.y) < 3.6) {
+        b.popped = true;
+        if (plane.hp < MAX_HP) plane.hp += 1;
+        sfx.balloon();
+        spawnPopup(b.x, b.y + 2.2, '1UP!', '#fde047');
+        spawnParticles(b.x, b.y, 18, '#fb7185', 3, 11, 2.5, 5.5, 0.55);
+      }
+    }
+
+    // 9. 地上砲台
+    for (let i = 0; i < turrets.length; i++) {
+      const tr = turrets[i];
+      const dx = plane.x - tr.x;
+      if (dx < -180 || dx > 130) continue;
+      const dy = plane.y - 2.0;
+      tr.aimAngle = Math.atan2(dy, dx);
+      tr.cooldown -= simDt;
+      tr.telegraph = (tr.cooldown <= 0.5 && tr.cooldown > 0) ? 1 - (tr.cooldown / 0.5) : 0;
+
+      if (tr.cooldown <= 0 && dx > -12 && dx < 95) {
+        const shotSpeed = tr.homing ? 18.5 : 21.5;
+        projectiles.push({
+          x: tr.x + Math.cos(tr.aimAngle) * 2.2,
+          y: 2.0 + Math.sin(tr.aimAngle) * 2.2,
+          vx: Math.cos(tr.aimAngle) * shotSpeed,
+          vy: Math.sin(tr.aimAngle) * shotSpeed,
+          r: 1.0,
+          kind: tr.homing ? 'homing' : 'turret',
+          homingTime: tr.homing ? 1.8 : 0,
+          life: 6.0,
+          trail: []
+        });
+        sfx.shot();
+        tr.telegraph = 0;
+        tr.cooldown = tr.homing ? 2.5 : 2.9;
+      }
+    }
+
+    // 10. 大きな8の字UFO（1000m+）
+    for (let i = 0; i < ufos.length; i++) {
+      const u = ufos[i];
+      const t = worldTime * 0.95 + u.phase;
+      u.x = u.anchorX + Math.sin(t) * u.ampX;
+      u.y = u.anchorY + Math.sin(t * 2) * u.ampY;
+      u.trail.push({ x: u.x, y: u.y });
+      if (u.trail.length > 26) u.trail.shift();
+
+      if (Math.hypot(plane.x - u.x, plane.y - u.y) < 3.9) {
+        takeDamage('UFO衝突');
+        if (state !== 'FLYING') return;
+        plane.vy += 4.2;
+      }
+    }
+
+    // 11. 弾更新
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      const pr = projectiles[i];
+      pr.life -= simDt;
+      if (pr.kind === 'homing' && pr.homingTime > 0) {
+        pr.homingTime -= simDt;
+        const desired = Math.atan2(plane.y - pr.y, plane.x - pr.x);
+        const cur = Math.atan2(pr.vy, pr.vx);
+        let diff = desired - cur;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const spdPr = Math.hypot(pr.vx, pr.vy);
+        const newAng = cur + clamp(diff, -2.3 * simDt, 2.3 * simDt);
+        pr.vx = Math.cos(newAng) * spdPr;
+        pr.vy = Math.sin(newAng) * spdPr;
+        pr.trail.push({ x: pr.x, y: pr.y });
+        if (pr.trail.length > 14) pr.trail.shift();
+      }
+
+      pr.x += pr.vx * simDt;
+      pr.y += pr.vy * simDt;
+
+      if (pr.life <= 0 || pr.y < -2 || pr.x < camX - 180) {
+        projectiles.splice(i, 1);
+        continue;
+      }
+
+      if (Math.hypot(plane.x - pr.x, plane.y - pr.y) < pr.r + 1.45) {
+        const hitCause = pr.kind === 'homing' ? '誘導砲弾命中' : '砲弾命中';
+        projectiles.splice(i, 1);
+        takeDamage(hitCause);
+        if (state !== 'FLYING') return;
+      }
+    }
+
+    // 12. 通常着地判定
+    if (plane.x > 8 && plane.y <= 0.35) {
+      plane.y = 0.35;
+      plane.flightAngle = 0;
+      sfx.land();
+      spawnParticles(plane.x, 0.4, 14, '#a16207', 2, 7, 2, 4.5, 0.5);
+      finishFlight('着地完了', false);
+    }
+
+    sanitizePlane();
+  }
+
+  // =========================================================================
+  // 描画（雲なし・地下断面・発射台・細長い追い風リボン・紙飛行機最前面）
+  // =========================================================================
+  function lerpColor(hexA, hexB, t) {
+    const a = parseInt(hexA.slice(1), 16);
+    const b = parseInt(hexB.slice(1), 16);
+    const r = Math.round(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * t);
+    const g = Math.round(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t);
+    const bl = Math.round((a & 255) + ((b & 255) - (a & 255)) * t);
+    return `rgb(${r},${g},${bl})`;
+  }
+
+  function drawSky() {
+    const altRatio = clamp((plane.y / 140) + (plane.x / 2600) * 0.25, 0, 1);
+    const g = ctx.createLinearGradient(0, 0, 0, viewH);
+    if (altRatio < 0.5) {
+      const t = altRatio / 0.5;
+      g.addColorStop(0, lerpColor('#0284c7', '#1e3a8a', t));
+      g.addColorStop(0.55, lerpColor('#38bdf8', '#60a5fa', t));
+      g.addColorStop(1, lerpColor('#bae6fd', '#fed7aa', t));
+    } else {
+      const t = (altRatio - 0.5) / 0.5;
+      g.addColorStop(0, lerpColor('#1e3a8a', '#020617', t));
+      g.addColorStop(0.6, lerpColor('#60a5fa', '#0f172a', t));
+      g.addColorStop(1, lerpColor('#fed7aa', '#1e293b', t));
+    }
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    if (altRatio > 0.32) {
+      const alpha = clamp((altRatio - 0.32) / 0.5, 0, 0.82);
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        const tw = 0.5 + 0.5 * Math.sin(worldTime * 3 + s.phase);
+        ctx.fillStyle = `rgba(255,255,255,${alpha * tw})`;
+        ctx.beginPath();
+        ctx.arc(s.x * viewW, s.y * viewH, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawGroundAndUnderground() {
+    const gy = worldToScreenY(0);
+    const camLeft = camX - (viewW * 0.30) / ppm;
+    const minX = Math.min(-150, camLeft - 40);
+    const maxX = camX + (viewW * 0.70) / ppm + 80;
+
+    if (gy < viewH + 20) {
+      // 芝生のフチ
+      ctx.fillStyle = '#16a34a';
+      ctx.fillRect(0, gy, viewW, 10);
+      ctx.fillStyle = '#15803d';
+      ctx.fillRect(0, gy + 10, viewW, 6);
+
+      // 地下断面グラデーション
+      const earth = ctx.createLinearGradient(0, gy + 16, 0, viewH);
+      earth.addColorStop(0, '#78350f');
+      earth.addColorStop(0.45, '#5c280b');
+      earth.addColorStop(1, '#29150a');
+      ctx.fillStyle = earth;
+      ctx.fillRect(0, gy + 16, viewW, Math.max(0, viewH - gy));
+
+      // 地層ライン
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.lineWidth = 1.5;
+      for (let depth = 4; depth <= 28; depth += 6) {
+        const ly = worldToScreenY(-depth);
+        if (ly > viewH) break;
+        ctx.beginPath();
+        ctx.moveTo(0, ly);
+        ctx.lineTo(viewW, ly);
+        ctx.stroke();
+      }
+
+      // 薄い地下グリッド
+      const gridStart = Math.floor(minX / 20) * 20;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+      ctx.lineWidth = 1;
+      for (let gx = gridStart; gx <= maxX; gx += 20) {
+        const sx = worldToScreenX(gx);
+        if (sx < -2 || sx > viewW + 2) continue;
+        ctx.beginPath();
+        ctx.moveTo(sx, gy + 16);
+        ctx.lineTo(sx, viewH);
+        ctx.stroke();
+      }
+
+      // 連続フェンス
+      const fenceStart = Math.floor(minX / 10) * 10;
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.52)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(worldToScreenX(minX), gy - 12);
+      ctx.lineTo(worldToScreenX(maxX), gy - 12);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.65)';
+      for (let fx = fenceStart; fx <= maxX; fx += 10) {
+        const sx = worldToScreenX(fx);
+        if (sx < -10 || sx > viewW + 10) continue;
+        ctx.fillRect(sx - 1.5, gy - 16, 3, 16);
+      }
+
+      // 50mごとの距離マーカー
+      const startM = Math.max(0, Math.floor(minX / 50) * 50);
+      for (let m = startM; m <= maxX; m += 50) {
+        const sx = worldToScreenX(m);
+        if (sx < -60 || sx > viewW + 60) continue;
+        const major = (m % 100 === 0);
+        const mega = (m > 0 && m % 1000 === 0);
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(sx - 2, gy - (major ? 28 : 16), 4, major ? 28 : 16);
+        if (major) {
+          ctx.fillStyle = mega ? '#fde047' : '#fef3c7';
+          ctx.strokeStyle = mega ? '#b45309' : '#92400e';
+          ctx.lineWidth = mega ? 2 : 1.5;
+          ctx.fillRect(sx - 24, gy - 46, 48, 18);
+          ctx.strokeRect(sx - 24, gy - 46, 48, 18);
+          ctx.fillStyle = '#78350f';
+          ctx.font = 'bold 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${m}m`, sx, gy - 33);
+        }
+      }
+    }
+  }
+
+  function drawLaunchPad() {
+    const gy = worldToScreenY(0);
+    const padLeft = worldToScreenX(-4.5);
+    const padRight = worldToScreenX(7.5);
+    if (padRight < -60 || padLeft > viewW + 60) return;
+
+    const padW = padRight - padLeft;
+    const padH = Math.max(12, 1.15 * ppm);
+    const pivotX = worldToScreenX(LAUNCH_X);
+    const pivotY = worldToScreenY(LAUNCH_ALT - 0.5);
+    const aimAngle = state === 'AIM' ? input.aimAngle : clamp(plane.flightAngle, 0.12, 0.72);
+    const power = state === 'AIM' ? input.aimPower : 0;
+
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(padLeft, gy - padH, padW, padH);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(padLeft, gy - padH, padW, 4);
+
+    // 警告ストライプ
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padLeft, gy - padH * 0.45, padW, padH * 0.45);
+    ctx.clip();
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(padLeft, gy - padH * 0.45, padW, padH * 0.45);
+    ctx.fillStyle = '#0f172a';
+    for (let x = padLeft - 16; x < padRight + 16; x += 18) {
+      ctx.beginPath();
+      ctx.moveTo(x, gy);
+      ctx.lineTo(x + 9, gy);
+      ctx.lineTo(x + 15, gy - padH * 0.45);
+      ctx.lineTo(x + 6, gy - padH * 0.45);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // トラス支柱
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = Math.max(2, 0.24 * ppm);
+    ctx.beginPath();
+    ctx.moveTo(padLeft + padW * 0.2, gy - padH);
+    ctx.lineTo(pivotX, pivotY);
+    ctx.lineTo(padLeft + padW * 0.72, gy - padH);
+    ctx.stroke();
+
+    // 制御ボックス & 点滅ビーコン
+    const boxX = padLeft + padW * 0.08;
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(boxX, gy - padH - 18, 12, 18);
+    ctx.fillStyle = Math.sin(worldTime * 5) > 0 ? '#ef4444' : '#f59e0b';
+    ctx.beginPath();
+    ctx.arc(boxX + 6, gy - padH - 22, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // カタパルトレール
+    ctx.save();
+    ctx.translate(pivotX, pivotY);
+    ctx.rotate(-aimAngle);
+    const railLen = Math.max(70, 7.6 * ppm);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-railLen * 0.42, 4, railLen, 10);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-railLen * 0.42, 4, railLen, 10);
+
+    const litCount = Math.ceil(clamp((power - MIN_LAUNCH_POWER) / (MAX_LAUNCH_POWER - MIN_LAUNCH_POWER), 0, 1) * 5);
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = i < litCount ? (power > 0.85 ? '#38bdf8' : '#facc15') : 'rgba(148,163,184,0.35)';
+      ctx.beginPath();
+      ctx.arc(-railLen * 0.28 + i * (railLen * 0.18), 9, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const carriageX = state === 'AIM' ? (-railLen * 0.12 - (power - 0.55) * 28) : (railLen * 0.36);
+    ctx.fillStyle = '#f97316';
+    ctx.fillRect(carriageX - 8, 1, 16, 12);
+
+    if (state === 'AIM') {
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.92)';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(railLen * 0.46, 7);
+      ctx.lineTo(carriageX, 7);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawTailwinds() {
+    const gy = worldToScreenY(0);
+    for (let i = 0; i < tailwinds.length; i++) {
+      const tw = tailwinds[i];
+      const sx = worldToScreenX(tw.x);
+      const sy = worldToScreenY(tw.y + tw.h * 0.5);
+      const sw = tw.w * ppm;
+      const sh = tw.h * ppm;
+      if (sx + sw < -30 || sx > viewW + 30) continue;
+      const midY = sy + sh * 0.5;
+
+      const grad = ctx.createLinearGradient(sx, sy, sx + sw, sy);
+      grad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+      grad.addColorStop(0.5, 'rgba(56, 189, 248, 0.48)');
+      grad.addColorStop(1, 'rgba(125, 211, 252, 0.16)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(sx, midY - sh * 0.34);
+      ctx.lineTo(sx + sw * 0.84, sy);
+      ctx.lineTo(sx + sw, midY);
+      ctx.lineTo(sx + sw * 0.84, sy + sh);
+      ctx.lineTo(sx, midY + sh * 0.34);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.92)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // 明るい白い中心コア
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sx + sw * 0.08, midY);
+      ctx.lineTo(sx + sw * 0.92, midY);
+      ctx.stroke();
+
+      // 細長い14–22m × 3.2–4.8mに合わせた高速シェブロン
+      const spacing = 24;
+      const offset = (worldTime * 110) % spacing;
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.95)';
+      ctx.lineWidth = 2;
+      for (let cx = sx + offset; cx < sx + sw - 10; cx += spacing) {
+        const ch = Math.max(4, sh * 0.24);
+        ctx.beginPath();
+        ctx.moveTo(cx - 4, midY - ch);
+        ctx.lineTo(cx + 4, midY);
+        ctx.lineTo(cx - 4, midY + ch);
+        ctx.stroke();
+      }
+
+      // 地上付近の追い風（y <= 7.0m）は直下に風筋・土煙を描画
+      if (tw.y <= 7.0) {
+        const dustOffset = (worldTime * 130) % 36;
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.58)';
+        ctx.lineWidth = 1.5;
+        for (let dx = sx + dustOffset; dx < sx + sw - 8; dx += 36) {
+          ctx.beginPath();
+          ctx.moveTo(dx - 10, gy - 2);
+          ctx.lineTo(dx + 10, gy - 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(214, 211, 209, 0.48)';
+        for (let k = 0; k < 4; k++) {
+          const px = sx + ((worldTime * 145 + k * (sw * 0.25)) % sw);
+          const py = gy - 3 - Math.abs(Math.sin(worldTime * 6 + k * 1.7)) * 6;
+          ctx.beginPath();
+          ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  function drawTurrets() {
+    const gy = worldToScreenY(0);
+    for (let i = 0; i < turrets.length; i++) {
+      const tr = turrets[i];
+      const sx = worldToScreenX(tr.x);
+      if (sx < -60 || sx > viewW + 60) continue;
+
+      if (tr.homing) {
+        const aura = ctx.createRadialGradient(sx, gy - 14, 4, sx, gy - 14, 28);
+        aura.addColorStop(0, 'rgba(232, 121, 249, 0.55)');
+        aura.addColorStop(1, 'rgba(225, 29, 72, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(sx, gy - 14, 28, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (tr.telegraph > 0) {
+        ctx.strokeStyle = tr.homing ? 'rgba(244, 63, 94, 0.7)' : 'rgba(250, 204, 21, 0.65)';
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(sx, gy - 16);
+        ctx.lineTo(sx + Math.cos(tr.aimAngle) * 100, gy - 16 - Math.sin(tr.aimAngle) * 100);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.save();
+      ctx.translate(sx, gy - 16);
+      ctx.rotate(-tr.aimAngle);
+      ctx.fillStyle = tr.homing ? '#9f1239' : '#334155';
+      ctx.fillRect(0, -5, 26, 10);
+      ctx.strokeStyle = tr.homing ? '#f472b6' : '#94a3b8';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(0, -5, 26, 10);
+      ctx.restore();
+
+      ctx.fillStyle = tr.homing ? '#881337' : '#475569';
+      ctx.beginPath();
+      ctx.arc(sx, gy - 4, 15, Math.PI, 0);
+      ctx.fill();
+      ctx.strokeStyle = tr.homing ? '#fb7185' : '#cbd5e1';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+
+  function drawProjectiles() {
+    for (let i = 0; i < projectiles.length; i++) {
+      const pr = projectiles[i];
+      const sx = worldToScreenX(pr.x);
+      const sy = worldToScreenY(pr.y);
+      if (sx < -40 || sx > viewW + 40) continue;
+
+      if (pr.kind === 'homing' && pr.trail.length > 1) {
+        ctx.strokeStyle = 'rgba(232, 121, 249, 0.72)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        for (let k = 0; k < pr.trail.length; k++) {
+          const tx = worldToScreenX(pr.trail[k].x);
+          const ty = worldToScreenY(pr.trail[k].y);
+          if (k === 0) ctx.moveTo(tx, ty);
+          else ctx.lineTo(tx, ty);
+        }
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = pr.kind === 'homing' ? '#e879f9' : '#fb923c';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+
+  function drawBalloons() {
+    for (let i = 0; i < balloons.length; i++) {
+      const b = balloons[i];
+      if (b.popped) continue;
+      const sx = worldToScreenX(b.x);
+      const sy = worldToScreenY(b.y);
+      if (sx < -40 || sx > viewW + 40) continue;
+      const r = Math.max(13, 1.5 * ppm);
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy + r * 1.1);
+      ctx.lineTo(sx, sy + r * 2.2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, r * 0.92, r * 1.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('+1', sx, sy + 1);
+    }
+  }
+
+  function drawUFOs() {
+    for (let i = 0; i < ufos.length; i++) {
+      const u = ufos[i];
+      const sx = worldToScreenX(u.x);
+      const sy = worldToScreenY(u.y);
+      if (sx < -140 || sx > viewW + 140) continue;
+
+      if (u.trail.length > 2) {
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.45)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let k = 0; k < u.trail.length; k++) {
+          const tx = worldToScreenX(u.trail[k].x);
+          const ty = worldToScreenY(u.trail[k].y);
+          if (k === 0) ctx.moveTo(tx, ty);
+          else ctx.lineTo(tx, ty);
+        }
+        ctx.stroke();
+      }
+
+      const glow = ctx.createRadialGradient(sx, sy, 6, sx, sy, 42);
+      glow.addColorStop(0, 'rgba(192, 132, 252, 0.35)');
+      glow.addColorStop(1, 'rgba(192, 132, 252, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 42, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(sx, sy - 6, 12, Math.PI, 0);
+      ctx.fill();
+
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 28, 9.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      for (let k = -2; k <= 2; k++) {
+        ctx.fillStyle = (Math.floor(worldTime * 8 + k) % 2 === 0) ? '#f0abfc' : '#a3e635';
+        ctx.beginPath();
+        ctx.arc(sx + k * 9.0, sy + 1, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawPlaneTrail() {
+    if (plane.trail.length < 2) return;
+    for (let i = 1; i < plane.trail.length; i++) {
+      const a = plane.trail[i - 1];
+      const b = plane.trail[i];
+      const ratio = i / plane.trail.length;
+      const boost = clamp(finiteOr(b.boost, 0), 0, 1);
+      ctx.strokeStyle = boost > 0.08
+        ? `rgba(56, 189, 248, ${ratio * (0.35 + boost * 0.55)})`
+        : `rgba(255, 255, 255, ${ratio * 0.5})`;
+      ctx.lineWidth = 1.5 + ratio * (3.2 + boost * 3.8);
+      ctx.beginPath();
+      ctx.moveTo(worldToScreenX(a.x), worldToScreenY(a.y));
+      ctx.lineTo(worldToScreenX(b.x), worldToScreenY(b.y));
+      ctx.stroke();
+    }
+  }
+
+  function drawShockwaves() {
+    for (let i = 0; i < shockwaves.length; i++) {
+      const sw = shockwaves[i];
+      const alpha = clamp(sw.life / sw.maxLife, 0, 1);
+      ctx.strokeStyle = `rgba(248, 113, 113, ${alpha * 0.85})`;
+      ctx.lineWidth = 4 * alpha + 1;
+      ctx.beginPath();
+      ctx.arc(worldToScreenX(sw.x), worldToScreenY(sw.y), sw.r * ppm, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  function drawPaperPlane() {
+    const sx = worldToScreenX(plane.x);
+    const sy = worldToScreenY(plane.y);
+    const s = 1.0; // ズームに関わらず常に約64pxでくっきり描画
+
+    ctx.save();
+
+    if (plane.y < 18) {
+      const gy = worldToScreenY(0);
+      const shadowScale = clamp(1 - plane.y / 18, 0.25, 1);
+      ctx.fillStyle = `rgba(15, 23, 42, ${0.28 * shadowScale})`;
+      ctx.beginPath();
+      ctx.ellipse(sx, gy + 3, 28 * shadowScale, 5 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (plane.invulnTimer > 0 && state === 'FLYING') {
+      ctx.globalAlpha = Math.sin(worldTime * 28) > 0 ? 1.0 : 0.48;
+    }
+
+    ctx.translate(sx, sy);
+
+    if (plane.tailwindRamp > 0.04) {
+      const aura = ctx.createRadialGradient(0, 0, 8, 0, 0, 46);
+      aura.addColorStop(0, `rgba(56, 189, 248, ${0.65 * plane.tailwindRamp})`);
+      aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 46, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.rotate(-finiteOr(plane.flightAngle, 0));
+
+    const noseBend = plane.damageTaken >= 2 ? 2.5 * s : 0;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(32 * s, noseBend);
+    ctx.lineTo(-32 * s, -15 * s);
+    ctx.lineTo(-16 * s, -1 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.moveTo(32 * s, noseBend);
+    ctx.lineTo(-16 * s, -1 * s);
+    ctx.lineTo(-22 * s, 11 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.moveTo(32 * s, noseBend);
+    ctx.lineTo(-22 * s, 4 * s);
+    ctx.lineTo(-16 * s, -1 * s);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.moveTo(24 * s, -1 * s + noseBend * 0.6);
+    ctx.lineTo(-24 * s, -10.5 * s);
+    ctx.stroke();
+
+    if (plane.damageTaken >= 1) {
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-4 * s, -7 * s);
+      ctx.lineTo(-10 * s, -1 * s);
+      ctx.lineTo(-2 * s, 3 * s);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawSlingshotGuide() {
+    const aim = computeAimFromDrag(input.dragCurX - input.dragStartX, input.dragCurY - input.dragStartY);
+    let vx = Math.cos(aim.angle) * aim.speed;
+    let vy = Math.sin(aim.angle) * aim.speed;
+    let px = plane.x;
+    let py = plane.y;
+    for (let i = 1; i <= 10; i++) {
+      const dt = 0.08;
+      px += vx * dt;
+      py += vy * dt;
+      vy -= 6.2 * dt;
+      ctx.fillStyle = `rgba(224, 242, 254, ${0.95 - i * 0.075})`;
+      ctx.beginPath();
+      ctx.arc(worldToScreenX(px), worldToScreenY(py), 4 - i * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawParticles() {
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      ctx.save();
+      ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(worldToScreenX(p.x), worldToScreenY(p.y), p.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawPopups() {
+    ctx.textAlign = 'center';
+    for (let i = 0; i < popups.length; i++) {
+      const f = popups[i];
+      ctx.save();
+      ctx.globalAlpha = clamp(f.life / f.maxLife, 0, 1);
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText(f.text, worldToScreenX(f.x) + 1, worldToScreenY(f.y) + 1);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, worldToScreenX(f.x), worldToScreenY(f.y));
+      ctx.restore();
+    }
+  }
+
+  function drawSpeedLines() {
+    if (state !== 'FLYING' || plane.speed < 28) return;
+    const intensity = clamp((plane.speed - 28) / 26, 0, 1);
+    const count = Math.floor(5 + intensity * 13);
+    const r = plane.tailwindRamp;
+    ctx.strokeStyle = r > 0.1
+      ? `rgba(125, 211, 252, ${0.18 + intensity * 0.36})`
+      : `rgba(255, 255, 255, ${0.12 + intensity * 0.22})`;
+    ctx.lineWidth = r > 0.1 ? 2.2 : 1.4;
+    for (let i = 0; i < count; i++) {
+      const seed = (i * 97 + worldTime * 1150) % (viewW + 220);
+      const lx = viewW - seed;
+      const ly = ((i * 137) % Math.max(100, viewH - 60)) + 20;
+      const len = 38 + intensity * 85;
+      ctx.beginPath();
+      ctx.moveTo(lx, ly);
+      ctx.lineTo(lx - len, ly);
+      ctx.stroke();
+    }
+  }
+
+  function drawRedFlash() {
+    if (redFlash <= 0.01) return;
+    const g = ctx.createRadialGradient(viewW * 0.5, viewH * 0.5, viewW * 0.2, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.72);
+    g.addColorStop(0, 'rgba(220, 38, 38, 0)');
+    g.addColorStop(1, `rgba(220, 38, 38, ${redFlash * 0.65})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, viewW, viewH);
+  }
+
+  function render() {
+    sanitizePlane();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    ctx.save();
+    if (camShake > 0.1) {
+      ctx.translate((Math.random() - 0.5) * camShake, (Math.random() - 0.5) * camShake);
+    }
+
+    safeDraw(drawSky);
+    safeDraw(drawGroundAndUnderground);
+    safeDraw(drawTailwinds);
+    safeDraw(drawLaunchPad);
+    safeDraw(drawTurrets);
+    safeDraw(drawProjectiles);
+    safeDraw(drawBalloons);
+    safeDraw(drawUFOs);
+    safeDraw(drawPlaneTrail);
+    safeDraw(drawShockwaves);
+
+    // 紙飛行機は常にワールド空間の最前面に描画
+    drawPaperPlane();
+
+    if (state === 'AIM' && input.isDragging) {
+      safeDraw(drawSlingshotGuide);
+    }
+    safeDraw(drawParticles);
+    safeDraw(drawPopups);
+    safeDraw(drawSpeedLines);
+    safeDraw(drawRedFlash);
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // メインループ & 起動
+  // =========================================================================
+  function gameLoop(ts) {
+    if (!lastFrameTime) lastFrameTime = ts;
+    const dt = clamp((ts - lastFrameTime) / 1000, 0.001, 0.05);
+    lastFrameTime = ts;
+
+    try {
+      update(dt);
+    } catch (e) {
+      console.error('update error:', e);
+    }
+    render();
+    if (state === 'FLYING' || state === 'CRASHING') updateUI();
+    requestAnimationFrame(gameLoop);
+  }
+
+  function init() {
+    gameStage = document.getElementById('gameStage');
+    canvas = document.getElementById('gameCanvas');
+    ctx = canvas ? canvas.getContext('2d') : null;
+
+    hudDist = document.getElementById('hudDist');
+    hudBest = document.getElementById('hudBest');
+    hudSpeed = document.getElementById('hudSpeed');
+    hudSpeedPill = document.getElementById('hudSpeedPill');
+    hudAlt = document.getElementById('hudAlt');
+    hudLives = document.getElementById('hudLives');
+    btnMute = document.getElementById('btnMute');
+    aimHint = document.getElementById('aimHint');
+
+    resultOverlay = document.getElementById('resultOverlay');
+    resultCard = document.getElementById('resultCard');
+    resultKicker = document.getElementById('resultKicker');
+    resultTitle = document.getElementById('resultTitle');
+    resultBestBadge = document.getElementById('resultBestBadge');
+    resDist = document.getElementById('resDist');
+    resBest = document.getElementById('resBest');
+    resMaxSpeed = document.getElementById('resMaxSpeed');
+    resMaxAlt = document.getElementById('resMaxAlt');
+    resCause = document.getElementById('resCause');
+    btnResultRetry = document.getElementById('btnResultRetry');
+
+    btnPitchDown = document.getElementById('btnPitchDown');
+    btnMainAction = document.getElementById('btnMainAction');
+    btnMainTitle = document.getElementById('btnMainTitle');
+    btnMainSub = document.getElementById('btnMainSub');
+    btnPitchUp = document.getElementById('btnPitchUp');
+
+    if (!canvas || !ctx || !gameStage) return;
+
+    const saved = parseFloat(safeStorageGet('paper_plane_best_m', '0'));
+    bestDistance = (Number.isFinite(saved) && saved > 0) ? saved : 0;
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => resizeCanvas());
+      ro.observe(gameStage);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('orientationchange', resizeCanvas);
+
+    initStars();
+    resizeCanvas();
+    resetGame();
+    render(); // frame 0 を即時描画
+    bindInputs();
+    requestAnimationFrame(gameLoop);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>
+```
